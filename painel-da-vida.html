@@ -718,6 +718,24 @@ a.link { color: var(--accent-ink); }
 .audio-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .brief-panel .brief-head { margin-top: 2px; }
 
+/* status das tarefas (A fazer / Em andamento / Feita) e quadro */
+.st { border: 0; font: inherit; font-size: 11.5px; font-weight: 700; padding: 4px 10px; border-radius: 99px; cursor: pointer; white-space: nowrap; background: var(--soft); color: var(--ink-2); }
+.st:hover { filter: brightness(.96); }
+.st.doing { background: rgba(245, 158, 11, .16); color: #b86e00; }
+.st.done { background: rgba(31, 157, 92, .14); color: var(--up); }
+:root[data-theme="dark"] .st.doing { color: #f5b544; }
+.task.doing .task-name { color: var(--ink); }
+.st-filter { margin-bottom: 8px; flex-wrap: wrap; }
+.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.bcol { background: var(--soft); border-radius: 14px; padding: 10px 12px; min-width: 0; }
+.bcol-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.bcol .task { flex-wrap: wrap; gap: 8px; padding: 10px 0; }
+.bcol .task .task-name { flex-basis: 100%; order: -1; }
+.bcol .tag { background: var(--card); }
+.bempty { padding: 10px 0; }
+@media (max-width: 900px) { .board { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .task .st { font-size: 11px; padding: 4px 8px; } }
+
 </style>
 <div class="app">
   <aside class="sidebar" id="sidebar"></aside>
@@ -1173,8 +1191,8 @@ const Calc = {
     const S = Store.state, wd = (D.parse(k).getDay() + 6) % 7, day = S.days[k] || {}, done = day.done || {};
     const keep = t => (work ? t.pillar === 'trabalho' : t.pillar !== 'trabalho');
     const rec = S.tasks.filter(t => keep(t) && (t.days || []).includes(wd) && (!t.from || t.from <= k))
-      .map(t => ({ id: t.id, name: t.name, pillar: t.pillar, rec: true, done: !!done[t.id], time: t.time || '', star: !!t.star }));
-    const one = (day.todos || []).filter(keep).map(t => ({ ...t, rec: false, time: t.time || '' }));
+      .map(t => ({ id: t.id, name: t.name, pillar: t.pillar, rec: true, done: !!done[t.id], doing: !done[t.id] && !!(day.doing || {})[t.id], time: t.time || '', star: !!t.star }));
+    const one = (day.todos || []).filter(keep).map(t => ({ ...t, rec: false, doing: !t.done && !!t.doing, time: t.time || '' }));
     /* com horário primeiro, do mais cedo ao mais tarde; sem horário depois, na ordem de sempre */
     return [...rec, ...one].map((t, i) => ({ t, i })).sort((a, b) => (a.t.time && b.t.time) ? (a.t.time === b.t.time ? a.i - b.i : a.t.time < b.t.time ? -1 : 1) : a.t.time ? -1 : b.t.time ? 1 : a.i - b.i).map(x => x.t);
   },
@@ -1322,12 +1340,30 @@ function nextUp(list, date) {
   if (late) parts.push(`${late} ${late === 1 ? 'atrasada' : 'atrasadas'}`);
   return parts.join(' · ');
 }
+const ST_LABEL = { todo: 'A fazer', doing: 'Em andamento', done: 'Feita' };
+const taskSt = t => (t.done ? 'done' : t.doing ? 'doing' : 'todo');
+/* Status de uma tarefa no dia: a fazer, em andamento ou feita (rotina guarda em done/doing do dia; avulsa no próprio item) */
+function setTaskStatus(date, id, rec, st) {
+  const day = Store.day(date);
+  if (rec === '1') {
+    day.done = day.done || {}; day.doing = day.doing || {};
+    delete day.done[id]; delete day.doing[id];
+    if (st === 'done') day.done[id] = true; else if (st === 'doing') day.doing[id] = true;
+    if (!Object.keys(day.doing).length) delete day.doing;
+    return true;
+  }
+  const t = (day.todos || []).find(x => x.id === id); if (!t) return false;
+  t.done = st === 'done'; if (st === 'doing') t.doing = true; else delete t.doing;
+  return true;
+}
 function taskRow(t, date, removeRec = false) {
   const p = t.pillar ? pillar(t.pillar) : null, late = isLate(t, date);
   const sp = !!UI.spread && UI.spread.id === t.id && UI.spread.date === date;
-  const row = `<div class="task ${t.done ? 'done' : ''}">
+  const st = taskSt(t);
+  const row = `<div class="task ${t.done ? 'done' : ''} ${st === 'doing' ? 'doing' : ''}">
     <button class="check ${t.done ? 'on' : ''}" data-action="toggleTask" data-date="${date}" data-id="${t.id}" data-rec="${t.rec ? 1 : 0}" aria-pressed="${t.done}" aria-label="${t.done ? 'Desmarcar' : 'Marcar'}: ${esc(t.name)}">${icon('check')}</button>
     <span class="task-name">${esc(t.name)}</span>
+    <button class="st ${st}" data-action="cycleStatus" data-date="${date}" data-id="${t.id}" data-rec="${t.rec ? 1 : 0}" aria-label="Status de ${esc(t.name)}: ${ST_LABEL[st]}. Toque para mudar" title="Toque para mudar o status">${ST_LABEL[st]}</button>
     <button class="star ${t.star ? 'on' : ''}" data-action="toggleStar" data-date="${date}" data-id="${t.id}" data-rec="${t.rec ? 1 : 0}" aria-pressed="${!!t.star}" aria-label="${t.star ? 'Tirar de prioridade' : 'Marcar como prioridade'}: ${esc(t.name)}" title="${t.rec ? 'Prioridade em todos os dias desta rotina' : 'Prioridade do dia (até 3)'}">${icon('star')}</button>
     <input class="time-in ${t.time ? 'has' : ''} ${late ? 'late' : ''}" type="time" value="${esc(t.time || '')}" data-change="taskTime" data-id="${t.id}" data-date="${date}" data-rec="${t.rec ? 1 : 0}" data-k="tt-${t.id}-${date}" aria-label="Horário de ${esc(t.name)}" title="${late ? 'Atrasada' : 'Horário (opcional)'}">
     ${p && !removeRec ? `<span class="tag">${esc(p.name)}</span>` : ''}
@@ -1365,6 +1401,22 @@ Views.tarefas = () => {
   const stars = pend.filter(t => t.star), rest = pend.filter(t => !t.star);
   const carryable = (Calc.dayVal(k).todos || []).filter(t => !t.done && t.pillar !== 'trabalho').length;
   const ivy = pend.length > 6 ? ' · muitas tarefas: o método Ivy Lee sugere até 6 por dia' : '';
+  const flt = ui.taskFilter || 'todas', view = ui.taskView === 'quadro' ? 'quadro' : 'lista';
+  const doingL = list.filter(t => taskSt(t) === 'doing');
+  const trow = t => taskRow(t, k);
+  const viewPills = `<div class="pills" role="group" aria-label="Modo de exibição">${[['lista', 'Lista'], ['quadro', 'Quadro']].map(([v, l]) => `<button class="pill ${view === v ? 'active' : ''}" data-action="setUi" data-key="taskView" data-value="${v}">${l}</button>`).join('')}</div>`;
+  const filterPills = view === 'lista' && list.length ? `<div class="pills st-filter" role="group" aria-label="Filtrar por status">${[['todas', 'Todas'], ['todo', 'A fazer'], ['doing', 'Em andamento'], ['done', 'Feitas']].map(([v, l]) => `<button class="pill ${flt === v ? 'active' : ''}" data-action="setUi" data-key="taskFilter" data-value="${v}">${l}</button>`).join('')}</div>` : '';
+  let taskBody;
+  if (view === 'quadro') {
+    const col = (key, title) => { const it = list.filter(t => taskSt(t) === key); return `<div class="bcol ${key}"><div class="bcol-h"><b>${title}</b><span class="tag">${it.length}</span></div>${it.length ? it.map(trow).join('') : '<div class="small muted bempty">Nada aqui</div>'}</div>`; };
+    taskBody = `<div class="board">${col('todo', 'A fazer')}${col('doing', 'Em andamento')}${col('done', 'Feitas')}</div>`;
+  } else if (flt !== 'todas') {
+    const it = list.filter(t => taskSt(t) === flt);
+    taskBody = it.length ? it.map(trow).join('') : (list.length ? `<div class="empty">Nenhuma tarefa "${ST_LABEL[flt]}" neste dia.</div>` : '');
+  } else {
+    taskBody = `${stars.length ? `<div class="field-label" style="margin:4px 0 2px">Prioridades do dia · ${stars.length}/3</div>${stars.map(trow).join('')}${rest.length ? '<div class="field-label" style="margin:14px 0 2px">Outras tarefas</div>' : ''}` : ''}${rest.map(trow).join('')}
+        ${fin.length ? `<div class="field-label" style="margin:14px 0 2px">Concluídas</div>${fin.map(trow).join('')}` : ''}`;
+  }
   const weekMon = D.monday(D.parse(k)), wkKey = D.key(weekMon), wTop = (S.weeks[wkKey] || {}).top || [];
   const alsoDays = Calc.range(D.add(D.parse(k), 1), 6).filter(d => d >= today);
   const planner = card({ cls: 'brief', title: 'Semana', sub: `${rangeLabel(weekMon)} · toque num dia para abrir`,
@@ -1395,11 +1447,10 @@ Views.tarefas = () => {
   </div>
   ${planner}
   <div class="grid g-21">
-    ${card({ title: k === tk ? 'Tarefas de hoje' : `Tarefas · ${dayName(k)}`, sub: list.length ? `${fin.length} de ${list.length} concluídas${nextUp(list, k) ? ` · ${nextUp(list, k)}` : ''}${ivy}` : 'Nenhuma tarefa neste dia',
-      right: carryable ? `<button class="btn ghost sm" data-action="carryOver" data-date="${k}" title="Método Ivy Lee: o que sobrou vai para a lista do dia seguinte">Levar pendentes para o dia seguinte</button>` : '',
+    ${card({ title: k === tk ? 'Tarefas de hoje' : `Tarefas · ${dayName(k)}`, sub: list.length ? `${fin.length} de ${list.length} concluídas${doingL.length ? ` · ${doingL.length} em andamento` : ''}${nextUp(list, k) ? ` · ${nextUp(list, k)}` : ''}${ivy}` : 'Nenhuma tarefa neste dia',
+      right: `${viewPills}${carryable ? `<button class="btn ghost sm" data-action="carryOver" data-date="${k}" title="Método Ivy Lee: o que sobrou vai para a lista do dia seguinte">Levar pendentes para o dia seguinte</button>` : ''}`,
       body: `${list.length ? `<div style="margin-bottom:10px">${progress((fin.length / list.length) * 100, 'thick')}</div>` : ''}
-        ${stars.length ? `<div class="field-label" style="margin:4px 0 2px">Prioridades do dia · ${stars.length}/3</div>${stars.map(t => taskRow(t, k)).join('')}${rest.length ? '<div class="field-label" style="margin:14px 0 2px">Outras tarefas</div>' : ''}` : ''}${rest.map(t => taskRow(t, k)).join('')}
-        ${fin.length ? `<div class="field-label" style="margin:14px 0 2px">Concluídas</div>${fin.map(t => taskRow(t, k)).join('')}` : ''}
+        ${filterPills}${taskBody}
         ${!list.length ? '<div class="empty">Adicione a primeira tarefa abaixo.</div>' : ''}
         <form class="task-form card-foot" data-submit="addTask">
           <input class="input" name="name" placeholder="Nova tarefa (ex: fazer o artigo)" required maxlength="100" aria-label="Nova tarefa">
@@ -2118,6 +2169,7 @@ function relTime(ms) {
 const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
 const cleanSubject = s => String(s || '').replace(/^\s*((re|res|fw|fwd|enc)\s*:\s*)+/i, '').trim() || '(sem assunto)';
 const isMine = m => (m.labelIds || []).includes('SENT');
+const senderAddr = m => { const x = String(m.sender || ''), mt = x.match(/<([^>]+)>/); return (mt ? mt[1] : x).trim().toLowerCase(); };
 function displayName(m) {
   const email = String(m.sender || '').toLowerCase();
   const hit = (m.addressDisplayNames || []).find(a => String(a.emailAddress || '').toLowerCase() === email);
@@ -2139,6 +2191,11 @@ const Gmail = {
     w.gmailSince = startOfToday(); w.gmailV = 2;
     Store.state.demands = Store.state.demands.filter(d => d.src !== 'gmail' || d.status === 'andamento' || d.date >= w.gmailSince);
     return true;
+  },
+  /* O Gmail acha "from:gerar.org.br" também por nome de exibição ou cópia (ex.: aviso do Google Drive): só vale o endereço real do remetente */
+  fromOk(m) {
+    const dom = String(Store.state.settings.work.gmailDomain || 'gerar.org.br').toLowerCase(), host = senderAddr(m).split('@')[1] || '';
+    return host === dom || host.endsWith('.' + dom);
   },
   async init() {
     if (this.inited) return; this.inited = true;
@@ -2204,17 +2261,20 @@ const Gmail = {
     threads.forEach(t => {
       const last = (t.messages || [])[(t.messages || []).length - 1] || {};
       const date = Number(last.internalDate) || parseDate(last.date) || Date.now();
-      const mine = isMine(last);
+      const mine = isMine(last), ok = this.fromOk(last);
       const ex = S.demands.find(d => d.src === 'gmail' && d.thread === t.id);
       seenIds.add(t.id);
       if (!ex) {
-        if (mine) return; // você já respondeu: não é demanda pendente
-        const d = { id: uid(), src: 'gmail', thread: t.id, from: displayName(last), subject: cleanSubject(last.subject), url: t.viewUrl || last.viewUrl || '', date, attach: this.attachIds.has(t.id), status: 'nova', seen: false };
+        if (mine || !ok) return; // você já respondeu, ou não veio de um endereço do domínio: não é demanda
+        const d = { id: uid(), src: 'gmail', thread: t.id, fromAddr: senderAddr(last), from: displayName(last), subject: cleanSubject(last.subject), url: t.viewUrl || last.viewUrl || '', date, attach: this.attachIds.has(t.id), status: 'nova', seen: false };
         S.demands.push(d); added.push(d); changed = true;
       } else if (mine) {
         if (ex.status !== 'concluida') { ex.status = 'concluida'; ex.doneAt = date; ex.doneBy = 'reply'; ex.seen = true; ex.reply = false; changed = true; }
+      } else if (!ok) {
+        /* demanda antiga que entrou só pelo filtro do Gmail (sem endereço guardado): sai da lista */
+        if (!ex.fromAddr && ex.status === 'nova') { S.demands = S.demands.filter(d => d !== ex); changed = true; }
       } else if (date > (ex.date || 0)) {
-        Object.assign(ex, { date, seen: false, reply: true, from: displayName(last) });
+        Object.assign(ex, { date, seen: false, reply: true, fromAddr: senderAddr(last), from: displayName(last) });
         if (ex.status === 'concluida') { ex.status = 'andamento'; delete ex.doneAt; delete ex.doneBy; }
         added.push(ex); changed = true;
       }
@@ -2688,7 +2748,7 @@ const Actions = {
     if (!keys.length) { toast('Escolha ao menos um dia.'); return false; }
     const src = Store.day(date), t = (src.todos || []).find(x => x.id === id);
     if (!t) return false;
-    keys.forEach(k => { const d = Store.day(k); d.todos = d.todos || []; d.todos.push({ ...t, id: uid(), done: false }); });
+    keys.forEach(k => { const d = Store.day(k); d.todos = d.todos || []; { const c = { ...t, id: uid(), done: false }; delete c.doing; d.todos.push(c); } });
     if (mode === 'move') src.todos = src.todos.filter(x => x.id !== id);
     UI.spread = null;
     toast(`${mode === 'move' ? 'Movida' : 'Copiada'} para ${keys.length} ${keys.length === 1 ? 'dia' : 'dias'}`);
@@ -2698,15 +2758,23 @@ const Actions = {
     const move = (src.todos || []).filter(t => !t.done && t.pillar !== 'trabalho');
     if (!move.length) return false;
     src.todos = src.todos.filter(t => !move.includes(t));
-    next.todos = [...(next.todos || []), ...move];
+    next.todos = [...(next.todos || []), ...move.map(t => { const c = { ...t }; delete c.doing; return c; })];
     toast(`${move.length} ${move.length === 1 ? 'tarefa levada' : 'tarefas levadas'} para o dia seguinte`);
   },
   toggleTask({ date, id, rec }) {
-    const day = Store.day(date);
-    if (rec === '1') { day.done = day.done || {}; day.done[id] = !day.done[id]; if (!day.done[id]) delete day.done[id]; }
-    else { const t = (day.todos || []).find(x => x.id === id); if (!t) return false; t.done = !t.done; }
+    const cur = Calc.tasksFor(date, true).concat(Calc.tasksFor(date)).find(x => x.id === id);
+    if (!cur) return false;
+    if (setTaskStatus(date, id, rec, cur.done ? 'todo' : 'done') === false) return false;
     const st = Calc.taskStats(date);
     if (date === D.todayKey() && st.total && st.done === st.total) toast('Tudo feito hoje! 🎉');
+  },
+  cycleStatus({ date, id, rec }) {
+    const cur = Calc.tasksFor(date, true).concat(Calc.tasksFor(date)).find(x => x.id === id);
+    if (!cur) return false;
+    const next = { todo: 'doing', doing: 'done', done: 'todo' }[taskSt(cur)];
+    if (setTaskStatus(date, id, rec, next) === false) return false;
+    const st = Calc.taskStats(date);
+    if (next === 'done' && date === D.todayKey() && st.total && st.done === st.total) toast('Tudo feito hoje! 🎉');
   },
   toggleTaskDay({ id, wd }) {
     const t = Store.state.tasks.find(x => x.id === id); if (!t) return false;

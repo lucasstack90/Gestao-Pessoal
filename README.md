@@ -135,3 +135,11 @@ Antes, qualquer clique fora do formulário (marcar tarefa, trocar de dia, atuali
 O resumo falado agora trata você por "senhor" ("Bom dia, senhor. O seu resumo de quinta-feira… Estou à disposição."). O documento `brief` pode trazer:
 - `speech`: texto já pronto para ser falado, no tom de assistente (a rotina das 5h escreve). Se existir, é ele que as vozes leem; se não, o painel monta o roteiro padrão.
 - `audio`: `{ url, gen }` com um arquivo de áudio gerado numa voz do ElevenLabs. O painel só toca o arquivo se `gen` for igual ao `generatedAt` do resumo e for de hoje; se falhar, volta para a voz do Claude ou do navegador. Como é um arquivo, funciona também no Safari, no Firefox e no celular.
+
+## Status das tarefas (estilo Notion)
+
+Cada tarefa do dia tem um status: **A fazer → Em andamento → Feita**. Toque no selo de status para avançar (a caixinha continua marcando como feita). Em "Tarefas de hoje" há filtro por status (Todas, A fazer, Em andamento, Feitas) e o modo **Quadro**, com três colunas. O status "em andamento" vale só para aquele dia: ao levar a tarefa para outro dia ela volta para "A fazer". Dados: tarefas da rotina guardam `doing` no dia; as avulsas guardam `doing` no próprio item.
+
+## Filtro de demandas do Gmail
+
+A busca `from:gerar.org.br` do Gmail também devolve e-mails que só citam o domínio no nome de exibição ou em cópia (ex.: aviso do Google Drive). Agora o painel confere o **endereço real do remetente**: só entra como demanda quem tem endereço `@gerar.org.br` (ou subdomínio). Demandas antigas sem endereço guardado, que ainda estavam "novas" e não passam no teste, saem da lista na próxima sincronização.
